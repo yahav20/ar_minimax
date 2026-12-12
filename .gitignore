@@ -1,0 +1,9 @@
+results/*
+CLAUDE.md
+config/gurobi.lic
+docs
+configs
+.pytest_cache
+src/__pycache__
+tests/__pycache__
+tools/pdf_to_text.py

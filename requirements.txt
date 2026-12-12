@@ -1,0 +1,6 @@
+# Python dependencies of ar-minimax (Python 3.12). Install: python -m pip install -r requirements.txt
+# Versions are pinned to the ones the code was run with, for reproducibility.
+
+numpy==2.2.5      # random instance generation (src/instance.py)
+gurobipy==14.0.0  # LP solver; academic license at config/gurobi.lic
+pytest==8.2.0     # tests against the worked example (tests/)

@@ -7,7 +7,7 @@ import gurobipy as gp
 
 
 # ---------------------------------------------------------------------------
-# Gurobi environment (Decisions log, 2026-12-12): one Env per run, academic license config/gurobi.lic.
+# Gurobi environment: one Env per run, academic license config/gurobi.lic.
 #   OutputFlag = 0      no solver output
 #   DualReductions = 0  an infeasible LP is reported as INFEASIBLE (not INF_OR_UNBD)
 # All other parameters keep Gurobi's defaults.

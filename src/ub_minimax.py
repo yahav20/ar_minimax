@@ -1,6 +1,6 @@
-"""Upper-bound minimax tree for two-machine scheduling under budgeted uncertainty (pseudocode v0).
+"""Upper-bound minimax tree for two-machine scheduling under budgeted uncertainty (v0).
 
-Spec: docs/pseudocode.tex. Notation follows the paper (Cohen, Postek, Shtern), Sec. 6.1.
+Notation follows the paper (Cohen, Postek, Shtern), Sec. 6.1.
 
 Indexing conventions:
   - Tasks are numbered 1..n, as in the paper.
@@ -16,11 +16,11 @@ import gurobipy as gp
 from gurobipy import GRB
 
 # Version of this implementation (recorded in every benchmark run).
-# v0 tree, built incrementally (docs/pseudocode_update_notes.md).
+# v0 tree, built incrementally.
 CODE_VERSION = "ub_minimax v0-incremental"
 
 # ---------------------------------------------------------------------------
-# The single LP model of the tree (incremental approach, docs/pseudocode_update_notes.md, item 1).
+# The single LP model of the tree (incremental approach).
 # Built once before the recursion; Scheduler/Adversary later add and remove the order rows.
 # ---------------------------------------------------------------------------
 
@@ -43,7 +43,7 @@ def build_uncertainty_model(env, d0, d_bar, Gamma):
 
 
 # ---------------------------------------------------------------------------
-# The tree (Algorithm 1, incremental version: docs/pseudocode_update_notes.md, items 2-4).
+# The tree (incremental version).
 #   sigma = (S, F): S, F are tuples of tasks (0-based positions).
 #   C: dict {task: LinExpr}, the completion-time expression s_i + d_i of every started task.
 #   A value is a float t_sigma, or PRUNED.
@@ -245,7 +245,7 @@ def objective_vector(J1, J2, F):
 
 
 def leaf_lp_reference(env, d0, d_bar, Gamma, S, F):
-    """Reference LeafLP (Algorithm 2 of the current pseudocode): a fresh LP built from sigma = (S, F) alone.
+    """Reference LeafLP: a fresh LP built from sigma = (S, F) alone.
 
     Not used by the incremental tree; tests compare its value with the incremental tree at every leaf.
     Returns t_sigma, or PRUNED if the LP is infeasible.

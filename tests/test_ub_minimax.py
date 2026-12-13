@@ -1,4 +1,4 @@
-"""Tests of src/ub_minimax.py against the worked example of docs/pseudocode.tex (n = 4)."""
+"""Tests of src/ub_minimax.py against a worked example (n = 4)."""
 
 import numpy as np
 from gurobipy import GRB
@@ -7,7 +7,7 @@ from utils import make_env
 from ub_minimax import (build_uncertainty_model, machine_lists, start_time_coefficients,
                         order_rows, objective_vector)
 
-# Worked example instance (pseudocode.tex, Sec. "Instance")
+# Worked example instance (ub_minimax.tex, Sec. "Instance")
 D0 = {1: 2, 2: 3, 3: 3, 4: 4}
 D_BAR = {1: 1, 2: 3, 3: 2, 4: 2}
 GAMMA = 2.5
@@ -31,7 +31,7 @@ def test_uncertainty_model_budget():
     assert abs(model.ObjVal - 18.0) < 1e-9
 
 
-# Leaf sigma_L = ([2,4,3,1], [2,4,1,3])  (pseudocode.tex, Sec. "Leaf LPs")
+# Leaf sigma_L = ([2,4,3,1], [2,4,1,3])  (ub_minimax.tex, Sec. "Leaf LPs")
 S_L = [2, 4, 3, 1]
 F_L = [2, 4, 1, 3]
 
@@ -132,7 +132,7 @@ def test_example_root_value_and_counts():
 
 
 def test_example_branch_values():
-    # pseudocode.tex, "Backing up the values (bottom-up)".
+    # ub_minimax.tex, "Backing up the values (bottom-up)".
     _, _, log = run_example()
     root = log.nodes[((), ())]
     assert close(root["children"][(2, 4)], 10.4)
@@ -150,7 +150,7 @@ def test_example_branch_values():
 
 
 def test_example_leaves_below_sigma2():
-    # pseudocode.tex, table of the 8 leaves below sigma_2 = ([2,4],[2]).
+    # ub_minimax.tex, table of the 8 leaves below sigma_2 = ([2,4],[2]).
     _, _, log = run_example()
     expected = {
         ((2, 4, 1, 3), (2, 4, 1, 3)): 11.0,

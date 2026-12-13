@@ -2,10 +2,10 @@
 
 import pytest
 
-from milo import build_tree, nonanticipativity_pairs, build_milo, big_M
+from milo import build_tree, nonanticipativity_pairs, build_milo, big_M, big_M3, solve_milo
 from utils import make_env
 
-# Worked example instance (pseudocode.tex, Sec. "Instance")
+# Worked example instance (ub_minimax.tex, Sec. "Instance")
 D0 = {1: 2, 2: 3, 3: 3, 4: 4}
 D_BAR = {1: 1, 2: 3, 3: 2, 4: 2}
 GAMMA = 2.5
@@ -54,7 +54,23 @@ def test_nonanticipativity_example_page_25():
 def test_number_of_binaries():
     # w: one per child of every N state = |D| + |L| - 1 (App. C, p. 45); z: one per leaf.
     nodes = build_tree(4)
-    model, var, _ = build_milo(make_env(), D0, D_BAR, GAMMA, nodes, big_M(D0, D_BAR))
+    model, var, _ = build_milo(make_env(), D0, D_BAR, GAMMA, nodes, big_M(D0, D_BAR), big_M3(big_M(D0, D_BAR)))
     model.update()
     assert len(var["w"]) == count(nodes, "D") + count(nodes, "L") - 1
     assert model.NumBinVars == len(var["w"]) + count(nodes, "L")
+
+
+class _NoLog:
+    def node(self, *args):
+        pass
+
+    def leaf(self, *args):
+        pass
+
+
+def test_worked_example_value_with_M3():
+    # I1: with M3 = 2M in (3), the worked example gives t_0 = 10.4 (= the UB of ub_minimax.tex).
+    # With M3 = M (paper as written) it gave 5.0, below the nominal makespan.
+    t0, stats = solve_milo(make_env(), D0, D_BAR, GAMMA, _NoLog())
+    assert abs(t0 - 10.4) < 1e-6
+    assert stats["M3"] == 2 * stats["M"]

@@ -8,20 +8,16 @@ durations (budgeted uncertainty set, budget Γ), minimizing the worst-case makes
 
 The paper is **not included in this repository**; search for it online.
 
-Working rules for the collaboration (no assumptions, agreed pseudocode first, small reviewed code units) are in
-[CLAUDE.md](CLAUDE.md), which also holds the **Decisions log** with every agreed technical choice.
-
 ## Status
 
 | Component | File | State |
 |---|---|---|
 | Upper-bound minimax tree (scenario tree of paper Sec. 6.1; one incrementally modified LP; leaves solve an LP) | `src/ub_minimax.py` | implemented (v0, full unpruned tree, except root symmetry) |
-| MILO (P) of the paper, Sec. 6.1.2 | `src/milo.py` | implemented; assumptions A1–A11 in `docs/milo_assumptions.md` |
+| MILO (P) of the paper, Sec. 6.1.2 | `src/milo.py` | implemented |
 | Random instances (paper Sec. 7.2) | `src/instance.py` | implemented |
 | Shared utilities (Gurobi environment) | `src/utils.py` | implemented |
 | Benchmark runner | `src/run_benchmarks.py` | implemented; runs `ub` and/or `milo` |
 | Tests | `tests/` | `test_ub_minimax.py`, `test_milo.py` |
-| Pseudocode (LaTeX) | `docs/pseudocode.tex` | covers the per-leaf LP version; **update pending**, see `docs/pseudocode_update_notes.md` |
 
 Not done yet: the pruning rules of the paper's Table 4 (deferred), internal-node feasibility checks, any additional
 policies/algorithms to compare, and analysis/conclusions of the experiments.
@@ -29,10 +25,8 @@ policies/algorithms to compare, and analysis/conclusions of the experiments.
 ## Layout
 
 ```
-CLAUDE.md                  working rules + decisions log
-docs/                      pseudocode.tex, pseudocode_update_notes.md, milo_assumptions.md
 src/                       instance.py, ub_minimax.py, milo.py, utils.py, run_benchmarks.py
-tests/                     pytest tests (worked example of the pseudocode is used as test cases)
+tests/                     pytest tests (a worked example is used as test cases)
 configs/                   experiment definitions (JSON)
 results/                   one folder per experiment: results/<date>_<experiment_name>/
 config/gurobi.lic          Gurobi license (private, never share)
@@ -72,7 +66,7 @@ Folder `results/<date>_<experiment_name>/`:
 
 | File | Content |
 |---|---|
-| `config.json`, `config.csv` | copy of the config; versions, SHA-256 of sources/docs, Gurobi parameters |
+| `config.json`, `config.csv` | copy of the config; versions, SHA-256 of the source files, Gurobi parameters |
 | `instances.csv` | task durations of every instance (n, seed) |
 | `results.csv` | `ub`: one row per run — t_0, leaf/node counters, pruning counters, wall/LP time, simplex iterations |
 | `results_milo.csv` | `milo`: one row per run — t_0, M, model size, MIP gap, node count, build/solve time |
@@ -87,7 +81,5 @@ Existing experiments (all dated 2026-12-12):
 
 ## Open items
 
-- Update `docs/pseudocode.tex` to the incremental-LP approach (agreed, awaiting the user's wording approval).
 - Notation for the completion-time expressions carried by the recursion.
 - Which LP solution d to report when the optimum is not unique.
-- Glossary section of `CLAUDE.md` is still empty.

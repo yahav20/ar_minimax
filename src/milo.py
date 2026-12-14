@@ -8,11 +8,11 @@ Notation follows the paper (Cohen, Postek, Shtern):
   z_sigma          binary of leaf sigma, constraints (5), (6).
   w_{sigma,delta}  binary of the max-reformulation of (3) (p. 27).
   E_sigma, e_sigma order rows and makespan vector of leaf sigma (built by the module-2 functions
-                   of src/ub_minimax.py: cross-machine rows, Decisions log).
+                   of src/ub_minimax.py: cross-machine rows).
 
 (P):  max t_0
       s.t. t_sigma <= t_delta                                  for all delta in Children(sigma), sigma in D   (2)
-           t_sigma <= t_delta + M w_{sigma,delta}               for all delta in Children(sigma), sigma in N\L (3)
+           t_sigma <= t_delta + M3 w_{sigma,delta}              for all delta in Children(sigma), sigma in N\L (3)
            sum_delta w_{sigma,delta} <= |Children(sigma)| - 1   for all sigma in N\L                           (3)
            d_sigma(i) = d_delta(i)   for all i in F, (S, F) = A(sigma, delta), sigma, delta in L               (4)
            t_sigma = e_sigma^T d_sigma - z_sigma M              for all sigma in L                             (5)
@@ -20,7 +20,11 @@ Notation follows the paper (Cohen, Postek, Shtern):
            z_sigma in {0,1}, d_sigma in U                       for all sigma in L
       U = {d : d_i = d0_i + d_bar_i u_i, u_i in [0,1], sum_i u_i <= Gamma}   (Sec. 4.3, Assumption 1)
 
-Assumptions taken in this implementation (not stated in the paper) are listed in docs/milo_assumptions.md.
+Deviation from the paper (user's decision, 2026-12-13, docs/milo_assumptions.md, I1): the paper uses the same M
+in (3) and in (5)-(6). Here (3) uses M3 = 2M. With M3 = M, a leaf with z_delta = 1 gives in (3), for w = 1,
+t_sigma <= e_delta^T d_delta, which can bound t_sigma. Every t value lies in [-M, M], so M3 = 2M makes (3) with
+w = 1 non-binding.
+
 """
 
 import time
@@ -32,10 +36,10 @@ from gurobipy import GRB
 from ub_minimax import machine_lists, start_time_coefficients, order_rows, objective_vector
 
 # Version of this implementation (recorded in every benchmark run).
-CODE_VERSION = "milo v0"
+CODE_VERSION = "milo v1"  # v1: M3 = 2M in (3) (I1); v0 used M in (3), as in the paper
 
 # Gurobi parameters set on the MILO model (on top of the Env parameters of src/utils.py).
-# Assumption A7 (docs/milo_assumptions.md): exact optimum, tight integrality because of the big-M.
+# Assumption A7: exact optimum, tight integrality because of the big-M.
 MILO_PARAMS = {"MIPGap": 0.0, "IntFeasTol": 1e-9}
 
 
@@ -141,12 +145,17 @@ def big_M(d0, d_bar):
     return sum(d0[i] + d_bar[i] for i in d0)
 
 
+def big_M3(M):
+    """I1 (deviation from the paper): the big-M of the max-reformulation (3) is M3 = 2M."""
+    return 2 * M
+
+
 # ---------------------------------------------------------------------------
 # The MILO model (P)
 # ---------------------------------------------------------------------------
 
-def build_milo(env, d0, d_bar, Gamma, nodes, M):
-    """Build (P) on the tree `nodes`. Returns the model and the variable dicts."""
+def build_milo(env, d0, d_bar, Gamma, nodes, M, M3):
+    """Build (P) on the tree `nodes`: M in (5), (6); M3 in (3). Returns the model and the variable dicts."""
     n = len(d0)
     tasks = range(1, n + 1)
     model = gp.Model(env=env)
@@ -165,10 +174,10 @@ def build_milo(env, d0, d_bar, Gamma, nodes, M):
             for delta in node["children"]:
                 model.addConstr(t[sigma] <= t[delta], name=f"min[{sigma},{delta}]")
         elif node["type"] == "N":
-            # (3): t_sigma = max over children, with binaries w and big-M (p. 27).
+            # (3): t_sigma = max over children, with binaries w and big-M (p. 27); M3 instead of M (I1).
             for delta in node["children"]:
                 w[sigma, delta] = model.addVar(vtype=GRB.BINARY, name=f"w[{sigma},{delta}]")
-                model.addConstr(t[sigma] <= t[delta] + M * w[sigma, delta], name=f"max[{sigma},{delta}]")
+                model.addConstr(t[sigma] <= t[delta] + M3 * w[sigma, delta], name=f"max[{sigma},{delta}]")
             model.addConstr(gp.quicksum(w[sigma, delta] for delta in node["children"])
                             <= len(node["children"]) - 1, name=f"maxsum[{sigma}]")
         else:
@@ -201,7 +210,8 @@ def solve_milo(env, d0, d_bar, Gamma, log):
     start = time.perf_counter()
     nodes = build_tree(n)
     M = big_M(d0, d_bar)
-    model, var, n_pairs = build_milo(env, d0, d_bar, Gamma, nodes, M)
+    M3 = big_M3(M)
+    model, var, n_pairs = build_milo(env, d0, d_bar, Gamma, nodes, M, M3)
     model.update()
     build_time = time.perf_counter() - start
 
@@ -227,6 +237,7 @@ def solve_milo(env, d0, d_bar, Gamma, log):
 
     stats = {
         "M": M,
+        "M3": M3,
         "leaves": sum(1 for node in nodes if node["type"] == "L"),
         "leaves_z1": sum(1 for sigma in z if z[sigma].X > 0.5),
         "scheduler_nodes": sum(1 for node in nodes if node["type"] == "D"),

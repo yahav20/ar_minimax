@@ -41,8 +41,6 @@ from milo import CODE_VERSION as MILO_CODE_VERSION, MILO_PARAMS, solve_milo
 from utils import GUROBI_PARAMS, make_env
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-PSEUDOCODE_FILES = [PROJECT_ROOT / "docs" / "pseudocode.tex",
-                    PROJECT_ROOT / "docs" / "pseudocode_update_notes.md"]
 
 STATUS_NAMES = {GRB.OPTIMAL: "OPTIMAL", GRB.INFEASIBLE: "INFEASIBLE"}
 
@@ -50,7 +48,7 @@ STATS_COLUMNS = ["leaves", "leaves_optimal", "leaves_infeasible",
                  "scheduler_nodes", "adversary_nodes", "scheduler_nodes_pruned", "adversary_nodes_pruned",
                  "wall_time", "lp_time", "simplex_iterations"]
 
-MILO_STATS_COLUMNS = ["M", "leaves", "leaves_z1", "scheduler_nodes", "adversary_nodes",
+MILO_STATS_COLUMNS = ["M", "M3", "leaves", "leaves_z1", "scheduler_nodes", "adversary_nodes",
                       "nonanticipativity_pairs", "num_vars", "num_bin_vars", "num_constrs",
                       "mip_gap", "obj_bound", "node_count", "simplex_iterations",
                       "build_time", "solve_time", "wall_time"]
@@ -249,8 +247,7 @@ def main(config_path):
         ("start_time", datetime.datetime.now().isoformat(timespec="seconds")),
         ("code_version", CODE_VERSION),
         ("milo_code_version", MILO_CODE_VERSION),
-    ] + [(f"sha256:{p.relative_to(PROJECT_ROOT).as_posix()}", sha256_file(p)) for p in PSEUDOCODE_FILES]
-      + [(f"sha256:src/{name}", sha256_file(PROJECT_ROOT / "src" / name))
+    ] + [(f"sha256:src/{name}", sha256_file(PROJECT_ROOT / "src" / name))
          for name in ("ub_minimax.py", "milo.py", "instance.py", "utils.py", "run_benchmarks.py")]
       + [
         ("instance_generator", "paper Sec. 7.2: d0 ~ Unif([0.1,2.0]^n), d_bar ~ Unif([0.1,5.0]^n), numpy default_rng(seed)"),
@@ -259,7 +256,7 @@ def main(config_path):
         ("gurobi_version", ".".join(str(x) for x in gp.gurobi.version())),
         ("gurobi_params", GUROBI_PARAMS),
         ("milo_gurobi_params", MILO_PARAMS),
-        ("milo_big_M", "M = sum_i (d0_i + d_bar_i) per instance (docs/milo_assumptions.md, A3)"),
+        ("milo_big_M", "M = sum_i (d0_i + d_bar_i) per instance in (5), (6) (A3); M3 = 2M in (3) (I1, deviation from the paper)"),
         ("platform", platform.platform()),
     ])
 

@@ -7,3 +7,9 @@ configs
 src/__pycache__
 tests/__pycache__
 tools/pdf_to_text.py
+# Analysis scripts (kept out of git for now)
+tools/policy_analysis.py
+tools/summarize.py
+tools/diag_2x2.py
+tools/scan_i1.py
+tools/nominal_lb.py

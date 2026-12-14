@@ -40,7 +40,9 @@ CODE_VERSION = "milo v1"  # v1: M3 = 2M in (3) (I1); v0 used M in (3), as in the
 
 # Gurobi parameters set on the MILO model (on top of the Env parameters of src/utils.py).
 # Assumption A7: exact optimum, tight integrality because of the big-M.
-MILO_PARAMS = {"MIPGap": 0.0, "IntFeasTol": 1e-9}
+# FeasibilityTol and OptimalityTol 1e-9: with the default 1e-6, small violations add up along a
+# root-to-leaf path and t_0 can exceed the upper bound by about 1e-5.
+MILO_PARAMS = {"MIPGap": 0.0, "IntFeasTol": 1e-9, "FeasibilityTol": 1e-9, "OptimalityTol": 1e-9}
 
 
 # ---------------------------------------------------------------------------

@@ -1,13 +1,12 @@
-"""Lower-bound minimax tree for two-machine scheduling under budgeted uncertainty (pseudocode v0).
+"""Lower-bound minimax tree for two-machine scheduling under budgeted uncertainty (v0).
 
-Spec: docs/pseudocode/lb_minimax.tex. Notation follows the paper (Cohen, Postek, Shtern), Sec. 6.1.
+Notation follows the paper (Cohen, Postek, Shtern), Sec. 6.1.
 
 Indexing conventions (as in src/ub_minimax.py):
   - Tasks are numbered 1..n, as in the paper.
   - Positions in the lists S, F are 0-based (Python): the paper's S[k] is S[k-1] here.
 
-Floating point: the pseudocode is written in exact arithmetic. Here every comparison uses the tolerance EPS
-(decision of 2026-12-14, CLAUDE.md): the duration sets D_i, the budget check and the order check.
+Floating point: every comparison uses the tolerance EPS: the duration sets D_i, the budget check and the order check.
 """
 
 import time

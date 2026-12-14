@@ -2,5 +2,5 @@
 # Versions are pinned to the ones the code was run with, for reproducibility.
 
 numpy==2.2.5      # random instance generation (src/instance.py)
-gurobipy==14.0.0  # LP solver; academic license at config/gurobi.lic
+gurobipy==14.0.0  # LP solver (needs a Gurobi license)
 pytest==8.2.0     # tests against the worked example (tests/)

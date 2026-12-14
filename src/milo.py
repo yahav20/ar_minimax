@@ -20,7 +20,7 @@ Notation follows the paper (Cohen, Postek, Shtern):
            z_sigma in {0,1}, d_sigma in U                       for all sigma in L
       U = {d : d_i = d0_i + d_bar_i u_i, u_i in [0,1], sum_i u_i <= Gamma}   (Sec. 4.3, Assumption 1)
 
-Deviation from the paper (user's decision, 2026-12-13, docs/milo_assumptions.md, I1): the paper uses the same M
+Deviation from the paper (decision of 2026-12-13): the paper uses the same M
 in (3) and in (5)-(6). Here (3) uses M3 = 2M. With M3 = M, a leaf with z_delta = 1 gives in (3), for w = 1,
 t_sigma <= e_delta^T d_delta, which can bound t_sigma. Every t value lies in [-M, M], so M3 = 2M makes (3) with
 w = 1 non-binding.

@@ -1,4 +1,4 @@
-"""Tests of src/lb_minimax.py against the worked example of docs/pseudocode/lb_minimax.tex (n = 4)."""
+"""Tests of src/lb_minimax.py against a worked example (n = 4)."""
 
 import pytest
 

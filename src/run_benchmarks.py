@@ -2,8 +2,8 @@
 (src/lb_minimax.py) and the MILO (P) (src/milo.py).
 
 Usage:
-    python src/run_benchmarks.py configs/<experiment>.json
-    python src/run_benchmarks.py --deferred-lb results/<date>_<experiment> <workers>
+    python src/run_benchmarks.py <experiment>.json
+    python src/run_benchmarks.py --deferred-lb <results_root>/<date>_<experiment> <workers>
         runs the LB runs listed in lb_deferred (see below), <workers> LB processes in parallel
 
 The config (JSON) defines:
@@ -17,7 +17,7 @@ The config (JSON) defines:
     seeds            list of instance seeds (src/instance.py); the same instance (n, seed) is used for all Gamma
     log_level        "full" (every node and leaf) or "summary" (t_0 and counters only); LB always writes only
                      its root node (lb_root.csv) and its counters
-    results_root     folder under which results/<date>_<experiment_name>/ is created (normally "results")
+    results_root     folder under which <date>_<experiment_name>/ is created
     time_limit       optional, seconds: limit of one MILO run (Gurobi TimeLimit) and of one LB run (the LB process
                      is stopped); such runs get status TIME_LIMIT
     lb_deferred      optional, list of [n, Gamma]: LB is not run for these (n, Gamma) in the main run; their

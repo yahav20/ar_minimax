@@ -35,27 +35,32 @@ class _CollectLog:
         pass  # internal nodes of UB are not needed here
 
     def leaf(self, leaf_id, parent_id, S, F, status, t, d_values, u_values):
-        if d_values is not None:  # None = infeasible leaf (pruned): it gives no vector  # None = infeasible leaf (pruned): it gives no vector
+        if d_values is not None:  # None = infeasible leaf (pruned): it gives no vector
             self.d_vectors.append(d_values)
 
 
-def collect_values(env, d0, d_bar, Gamma):
-    """D_i = {d^sigma_i : sigma in L*} for every task i, in ascending order, without duplicates.
+def values_from_vectors(tasks, d_vectors):
+    """D_i = {d^sigma_i : sigma in L*} for every task i, from the LP solutions d^sigma of the optimal UB leaves.
 
-    Duplicates (EPS): the values are sorted, and a value is kept only if it is larger than the last kept
-    value by more than EPS; so of a group of values within EPS, the smallest is kept.
+    Ascending order, without duplicates (EPS): the values are sorted, and a value is kept only if it is larger
+    than the last kept value by more than EPS; so of a group of values within EPS, the smallest is kept.
     Returns D as a dict {task: list of values}.
     """
-    log = _CollectLog()
-    solve_ub(env, d0, d_bar, Gamma, log)  # Algorithm 1, line 2: run UB
     D = {}
-    for i in d0:
-        X = sorted(d_sigma[i] for d_sigma in log.d_vectors)
+    for i in tasks:
+        X = sorted(d_sigma[i] for d_sigma in d_vectors)
         D[i] = [X[0]]
         for x in X[1:]:
             if x > D[i][-1] + EPS:
                 D[i].append(x)
     return D
+
+
+def collect_values(env, d0, d_bar, Gamma):
+    """Algorithm 1: run UB and return the sets D_i (values_from_vectors)."""
+    log = _CollectLog()
+    solve_ub(env, d0, d_bar, Gamma, log)  # Algorithm 1, line 2: run UB
+    return values_from_vectors(d0, log.d_vectors)
 
 
 # ---------------------------------------------------------------------------
@@ -211,6 +216,16 @@ class LowerBoundTree:
             self.stats["leaves_pruned"] += 1
         self.log.leaf(leaf_id, parent_id, S, F, a, b, t, best_pair, pairs, pruned_budget, pruned_order)
         return t
+
+
+def solve_lb_tree(d0, d_bar, Gamma, D, log):
+    """t_0 of the tree (Algorithms 2-4) for given sets D_i, without Algorithm 1. Returns t_0 and the counters
+    (wall_time = the tree only; collect_time = 0.0)."""
+    tree = LowerBoundTree(d0, d_bar, D, log)
+    start = time.perf_counter()
+    t0 = tree.scheduler((), (), {}, {}, Gamma, None, None)
+    tree.stats["wall_time"] = time.perf_counter() - start
+    return t0, tree.stats
 
 
 def solve_lb(env, d0, d_bar, Gamma, log):

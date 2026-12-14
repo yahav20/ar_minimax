@@ -206,21 +206,42 @@ def build_milo(env, d0, d_bar, Gamma, nodes, M, M3):
     return model, {"t": t, "d": d, "u": u, "z": z, "w": w}, len(triples)
 
 
-def solve_milo(env, d0, d_bar, Gamma, log):
-    """Solve (P). Returns t_0 and the counters; the solution of every node and leaf is passed to log."""
+def solve_milo(env, d0, d_bar, Gamma, log, time_limit=None):
+    """Solve (P). Returns t_0 and the counters; the solution of every node and leaf is passed to log.
+
+    time_limit (seconds, optional): Gurobi TimeLimit. If it is reached, stats["status"] = "TIME_LIMIT",
+    t_0 is the best solution found (a lower bound on (P)) and stats["obj_bound"] is an upper bound;
+    if no solution was found, t_0 is None and nothing is logged. Any other non-optimal status stops with an error.
+    """
     n = len(d0)
     start = time.perf_counter()
     nodes = build_tree(n)
     M = big_M(d0, d_bar)
     M3 = big_M3(M)
     model, var, n_pairs = build_milo(env, d0, d_bar, Gamma, nodes, M, M3)
+    if time_limit is not None:
+        model.setParam("TimeLimit", time_limit)
     model.update()
     build_time = time.perf_counter() - start
 
     model.optimize()
     status = model.Status
-    if status != GRB.OPTIMAL:
+    if status == GRB.OPTIMAL:
+        status_name = "OPTIMAL"
+    elif status == GRB.TIME_LIMIT:
+        status_name = "TIME_LIMIT"
+    else:
         raise RuntimeError(f"Unexpected Gurobi status {status} for the MILO")
+    if model.SolCount == 0:  # TIME_LIMIT without any solution
+        stats = {"status": status_name, "M": M, "M3": M3, "leaves": sum(1 for node in nodes if node["type"] == "L"),
+                 "leaves_z1": None, "scheduler_nodes": sum(1 for node in nodes if node["type"] == "D"),
+                 "adversary_nodes": sum(1 for node in nodes if node["type"] == "N"),
+                 "nonanticipativity_pairs": n_pairs, "num_vars": model.NumVars, "num_bin_vars": model.NumBinVars,
+                 "num_constrs": model.NumConstrs, "mip_gap": None, "obj_bound": model.ObjBound,
+                 "node_count": model.NodeCount, "simplex_iterations": model.IterCount,
+                 "build_time": build_time, "solve_time": model.Runtime, "wall_time": time.perf_counter() - start}
+        model.dispose()
+        return None, stats
     t0 = model.ObjVal
 
     t, d, u, z, w = var["t"], var["d"], var["u"], var["z"], var["w"]
@@ -238,6 +259,7 @@ def solve_milo(env, d0, d_bar, Gamma, log):
                      t[sigma].X, children)
 
     stats = {
+        "status": status_name,
         "M": M,
         "M3": M3,
         "leaves": sum(1 for node in nodes if node["type"] == "L"),

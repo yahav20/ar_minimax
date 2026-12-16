@@ -1,4 +1,5 @@
-"""Tests of src/lb_minimax.py (v1: alpha-beta) against a worked example (n = 4) and the values of v0."""
+"""Tests of src/lb_minimax.py (alpha-beta; leaf_mode all_pairs / two_pointers) against a worked example (n = 4)
+and the values of v0."""
 
 import pytest
 
@@ -65,7 +66,7 @@ def values(children):
 @pytest.fixture(scope="module")
 def example():
     log = RecordingLog()
-    t0, stats, D = solve_lb(make_env(), D0, D_BAR, GAMMA, log)
+    t0, stats, D = solve_lb(make_env(), D0, D_BAR, GAMMA, "all_pairs", log)
     return t0, stats, D, log
 
 
@@ -175,7 +176,7 @@ def test_leaf_sigma_L_table():
     # lb_minimax.tex, table of the leaf sigma_L: G_rem = 1.0, s_1 = s_3 = 5.4, tau = 5.4.
     D = {1: [2.0, 3.0], 2: [3.0, 4.0, 4.8, 5.4, 6.0], 3: [3.0, 4.0, 4.8, 5.0], 4: [4.0, 5.0, 5.4, 6.0]}
     log = RecordingLog()
-    tree = LowerBoundTree(D0, D_BAR, D, log)
+    tree = LowerBoundTree(D0, D_BAR, D, "all_pairs", log)
     t = tree.leaf((2, 4, 1, 3), (2, 4), {2: 0.0, 4: 0.0, 1: 5.4, 3: 5.4}, {2: 5.4, 4: 5.4}, 1.0, -INF, INF, None)
     assert close(t, 10.4)
     (row,) = log.leaves.values()
@@ -215,13 +216,46 @@ def test_leaf_cutoff():
     # pairs (2,3), (2,4), (2,4.8) give 9, 10, 10.8; alpha = 10.8 >= beta, the other 5 pairs are skipped.
     D = {1: [2.0, 3.0], 2: [3.0, 4.0, 4.8, 5.4, 6.0], 3: [3.0, 4.0, 4.8, 5.0], 4: [4.0, 5.0, 5.4, 6.0]}
     log = RecordingLog()
-    tree = LowerBoundTree(D0, D_BAR, D, log)
+    tree = LowerBoundTree(D0, D_BAR, D, "all_pairs", log)
     t = tree.leaf((2, 4, 1, 3), (2, 4), {2: 0.0, 4: 0.0, 1: 4.8, 3: 6.0}, {2: 4.8, 4: 6.0},
                   2.5 - 0.6 - 1.0, 10.4, 10.8, None)
     assert close(t, 10.8)
     (row,) = log.leaves.values()
     assert row["pairs"] == 3 and row["best_pair"] == (2.0, 4.8)
     assert (tree.stats["leaf_cutoffs"], tree.stats["leaf_skipped_pairs"]) == (1, 5)
+
+
+# ---------------------------------------------------------------------------
+# LeafTwoPointers (Algorithm 5, v2) alone, on the same two leaves
+# ---------------------------------------------------------------------------
+
+def test_leaf_two_pointers_sigma_L_table():
+    # lb_minimax.tex, "The same leaf with two pointers": value 10.4 at (2, 5); 2 pairs, 3 pointer moves.
+    D = {1: [2.0, 3.0], 2: [3.0, 4.0, 4.8, 5.4, 6.0], 3: [3.0, 4.0, 4.8, 5.0], 4: [4.0, 5.0, 5.4, 6.0]}
+    log = RecordingLog()
+    tree = LowerBoundTree(D0, D_BAR, D, "two_pointers", log)
+    t = tree.leaf_two_pointers((2, 4, 1, 3), (2, 4), {2: 0.0, 4: 0.0, 1: 5.4, 3: 5.4}, {2: 5.4, 4: 5.4}, 1.0,
+                               -INF, INF, None)
+    assert close(t, 10.4)
+    (row,) = log.leaves.values()
+    assert row["best_pair"] == (2.0, 5.0)
+    assert (row["pairs"], row["pruned_budget"], row["pruned_order"]) == (2, 0, 0)
+    assert tree.stats["pointer_moves"] == 3
+
+
+def test_leaf_two_pointers_cutoff():
+    # The leaf of test_leaf_cutoff, window (10.4, 10.8): delta_1 = 2 with the pointer at d_3 = 4.8 (one move)
+    # gives 10.8 >= beta; delta_1 = 3 is skipped.
+    D = {1: [2.0, 3.0], 2: [3.0, 4.0, 4.8, 5.4, 6.0], 3: [3.0, 4.0, 4.8, 5.0], 4: [4.0, 5.0, 5.4, 6.0]}
+    log = RecordingLog()
+    tree = LowerBoundTree(D0, D_BAR, D, "two_pointers", log)
+    t = tree.leaf_two_pointers((2, 4, 1, 3), (2, 4), {2: 0.0, 4: 0.0, 1: 4.8, 3: 6.0}, {2: 4.8, 4: 6.0},
+                               2.5 - 0.6 - 1.0, 10.4, 10.8, None)
+    assert close(t, 10.8)
+    (row,) = log.leaves.values()
+    assert row["pairs"] == 1 and row["best_pair"] == (2.0, 4.8)
+    assert tree.stats["pointer_moves"] == 1
+    assert (tree.stats["leaf_cutoffs"], tree.stats["leaf_skipped_pairs"]) == (1, 1)
 
 
 # t_0 of v0 (the tree without alpha-beta), n = 4, recorded before alpha-beta was added: {Gamma: {seed: t_0}}.
@@ -246,11 +280,46 @@ class _NoLog:
         pass
 
 
-def test_t0_equals_v0_n4():
-    # Alpha-beta must not change t_0: exact equality with v0 for n = 4, every Gamma, seeds 0..19.
+@pytest.mark.parametrize("leaf_mode", ["all_pairs", "two_pointers"])
+def test_t0_equals_v0_n4(leaf_mode):
+    # Alpha-beta and the two-pointer leaf must not change t_0: exact equality with v0 for n = 4, every Gamma,
+    # seeds 0..19.
     env = make_env()
     for Gamma, by_seed in V0_T0_N4.items():
         for seed, t0_v0 in by_seed.items():
             d0, d_bar = generate_instance(4, seed)
-            t0, _, _ = solve_lb(env, d0, d_bar, Gamma, _NoLog())
+            t0, _, _ = solve_lb(env, d0, d_bar, Gamma, leaf_mode, _NoLog())
             assert t0 == t0_v0, (Gamma, seed, t0, t0_v0)
+
+
+# ---------------------------------------------------------------------------
+# Leaf (Algorithm 4) and LeafTwoPointers (Algorithm 5) give the same value at every leaf
+# ---------------------------------------------------------------------------
+
+class _CompareTree(LowerBoundTree):
+    """At every leaf reached by the tree, evaluates both leaf functions with the full window (-inf, +inf) and
+    records the two values; then continues as LeafTwoPointers with the window of the node. The full window is
+    used for the comparison because after a cutoff the value of a leaf is only a bound, which may differ."""
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.compared = []  # (t of Leaf, t of LeafTwoPointers) of every leaf
+
+    def leaf_two_pointers(self, S, F, s, d, G_rem, alpha, beta, parent_id):
+        t_all = LowerBoundTree.leaf(self, S, F, s, d, G_rem, -INF, INF, parent_id)
+        t_two = LowerBoundTree.leaf_two_pointers(self, S, F, s, d, G_rem, -INF, INF, parent_id)
+        self.compared.append((t_all, t_two))
+        return LowerBoundTree.leaf_two_pointers(self, S, F, s, d, G_rem, alpha, beta, parent_id)
+
+
+def test_leaf_modes_equal_at_every_leaf():
+    # n = 5, seeds 0..4, Gamma = 1.5: exact equality of the two leaf values (or both PRUNED) at every leaf.
+    env = make_env()
+    for seed in range(5):
+        d0, d_bar = generate_instance(5, seed)
+        D = collect_values(env, d0, d_bar, 1.5)
+        tree = _CompareTree(d0, d_bar, D, "two_pointers", _NoLog())
+        tree.scheduler((), (), {}, {}, 1.5, -INF, INF, None, None)
+        assert len(tree.compared) > 0
+        for t_all, t_two in tree.compared:
+            assert t_all == t_two, (seed, t_all, t_two)

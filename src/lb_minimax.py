@@ -1,4 +1,5 @@
-"""Lower-bound minimax tree for two-machine scheduling under budgeted uncertainty (v1: alpha-beta pruning).
+"""Lower-bound minimax tree for two-machine scheduling under budgeted uncertainty
+(v1: alpha-beta pruning, U_i computed once; v2: Leaf with two pointers, chosen by leaf_mode).
 
 Notation follows the paper (Cohen, Postek, Shtern), Sec. 6.1.
 
@@ -14,6 +15,10 @@ a max node (Adversary, Duration, Leaf) raises alpha, after each child; when alph
 current value (cutoff) and its remaining children are not visited. A PRUNED child changes neither alpha nor beta.
 The root is called with (-inf, +inf). t_0 is the same as without alpha-beta (v0); after a cutoff, the value of a
 node is only a bound, and only the visited children are passed to the log.
+
+leaf_mode (given to every run, no default): "all_pairs" = Leaf (Algorithm 4, every pair (delta_a, delta_b)),
+"two_pointers" = LeafTwoPointers (Algorithm 5). Both give the same value of every leaf; on ties the reported
+pair may differ.
 """
 
 import time
@@ -21,7 +26,7 @@ import time
 from ub_minimax import solve_ub
 
 # Version of this implementation (recorded in every benchmark run).
-CODE_VERSION = "lb_minimax v1 (alpha-beta)"
+CODE_VERSION = "lb_minimax v2 (alpha-beta, U once, two-pointer leaf)"
 
 # Numerical tolerance, equal to Gurobi's default FeasibilityTol.
 EPS = 1e-6
@@ -86,11 +91,17 @@ PRUNED = "PRUNED"
 class LowerBoundTree:
     """Holds the instance, the sets D_i, the counters and the log of one run; one method per node type."""
 
-    def __init__(self, d0, d_bar, D, log):
+    def __init__(self, d0, d_bar, D, leaf_mode, log):
+        if leaf_mode not in ("all_pairs", "two_pointers"):
+            raise ValueError(f"leaf_mode must be 'all_pairs' or 'two_pointers', got {leaf_mode!r}")
+        self.leaf_mode = leaf_mode
         self.n = len(d0)
         self.d0 = d0
         self.d_bar = d_bar
         self.D = D
+        # U_i[k] = (D_i[k] - d0_i) / d_bar_i, the u-value of every duration in D_i, in the same order.
+        # Computed once per run (Algorithm 2) and used by Duration and Leaf.
+        self.U = {i: [(delta - d0[i]) / d_bar[i] for delta in D[i]] for i in D}
         self.log = log
         self.next_id = 0  # one id sequence for nodes and leaves (node_id / leaf_id / parent_id in the logs)
         self.stats = {
@@ -117,6 +128,7 @@ class LowerBoundTree:
             "duration_skipped": 0,
             "leaf_cutoffs": 0,
             "leaf_skipped_pairs": 0,
+            "pointer_moves": 0,  # LeafTwoPointers (v2) only
             "wall_time": 0.0,
             "collect_time": 0.0,
         }
@@ -165,7 +177,9 @@ class LowerBoundTree:
     def adversary(self, S, F, s, d, G_rem, alpha, beta, parent_id, decision):
         if len(S) == self.n:
             # All tasks started: no scheduler decision is left; sigma is a leaf (Algorithm 4).
-            return self.leaf(S, F, s, d, G_rem, alpha, beta, parent_id)
+            if self.leaf_mode == "all_pairs":
+                return self.leaf(S, F, s, d, G_rem, alpha, beta, parent_id)  # Algorithm 4
+            return self.leaf_two_pointers(S, F, s, d, G_rem, alpha, beta, parent_id)  # Algorithm 5
         node_id = self.new_id()
         self.stats["adversary_nodes"] += 1
         t = PRUNED  # best value so far; PRUNED = no feasible child yet
@@ -199,8 +213,8 @@ class LowerBoundTree:
             tau = s[F[-1]] + d[F[-1]]
         t = PRUNED  # best value so far; PRUNED = no feasible child yet
         children = []  # (delta, value) of every child that was not pruned here, for the log
-        for index, delta in enumerate(self.D[f]):
-            u_f = (delta - self.d0[f]) / self.d_bar[f]
+        for k, delta in enumerate(self.D[f]):  # ascending order
+            u_f = self.U[f][k]  # computed once per run
             if G_rem - u_f < -EPS:  # pruned: budget exceeded
                 self.stats["duration_pruned_budget"] += 1
                 self.log.pruned(node_id, f, delta, "budget")
@@ -218,7 +232,7 @@ class LowerBoundTree:
             if t != PRUNED:  # alpha-beta; a pruned child changes nothing
                 alpha = max(alpha, t)
                 if alpha >= beta:  # cutoff
-                    skipped = len(self.D[f]) - index - 1
+                    skipped = len(self.D[f]) - k - 1
                     if skipped > 0:
                         self.stats["duration_cutoffs"] += 1
                         self.stats["duration_skipped"] += skipped
@@ -239,11 +253,11 @@ class LowerBoundTree:
         best_pair = None  # (delta_a, delta_b) of the best value, for the log
         pairs = pruned_budget = pruned_order = 0
         cutoff = False
-        for delta_a in self.D[a]:
-            for delta_b in self.D[b]:
+        for k_a, delta_a in enumerate(self.D[a]):  # ascending order
+            for k_b, delta_b in enumerate(self.D[b]):  # ascending order
                 pairs += 1
-                u_a = (delta_a - self.d0[a]) / self.d_bar[a]
-                u_b = (delta_b - self.d0[b]) / self.d_bar[b]
+                u_a = self.U[a][k_a]  # computed once per run
+                u_b = self.U[b][k_b]
                 if G_rem - u_a - u_b < -EPS:  # pruned: budget exceeded
                     pruned_budget += 1
                     continue
@@ -273,23 +287,73 @@ class LowerBoundTree:
         self.log.leaf(leaf_id, parent_id, S, F, a, b, t, best_pair, pairs, pruned_budget, pruned_order)
         return t
 
+    # ----- LeafTwoPointers (Algorithm 5, v2): the value of Leaf with two pointers, sigma in L -----
+    # Counters of the leaf, with the meaning they have here (one pair per delta_a):
+    #   pairs: pairs evaluated, one per delta_a that reaches the makespan line;
+    #   pruned_order: values of delta_a skipped by the order check;
+    #   pruned_budget: values of delta_a not visited because of the break (k = 0), the current one included;
+    #   pointer_moves (stats only): steps of the pointer k to the left;
+    #   leaf_skipped_pairs (cutoff): values of delta_a not visited after the cutoff.
+    def leaf_two_pointers(self, S, F, s, d, G_rem, alpha, beta, parent_id):
+        leaf_id = self.new_id()
+        self.stats["leaves"] += 1
+        tau = s[F[-1]] + d[F[-1]]  # previous completion; F is not empty since n >= 3
+        b = S[-1]  # the last started task, S[n]; it started at tau (s_b = tau)
+        (a,) = set(S) - set(F) - {b}  # the task that was already running (s_a <= tau)
+        k = len(self.D[b]) - 1  # pointer to the largest delta_b (0-based: the paper's k = |D_b|)
+        t = PRUNED  # best value so far; PRUNED = no feasible pair yet
+        best_pair = None  # (delta_a, delta_b) of the best value, for the log
+        pairs = pruned_budget = pruned_order = pointer_moves = 0
+        for k_a, delta_a in enumerate(self.D[a]):  # ascending order
+            if s[a] + delta_a < tau - EPS:  # pruned: a completes before F[|F|]; k does not move
+                pruned_order += 1
+                continue
+            r = G_rem - self.U[a][k_a]  # budget left for b; U_a is computed once per run
+            while k >= 0 and r - self.U[b][k] < -EPS:  # D_b[k] exceeds the budget
+                k -= 1
+                pointer_moves += 1
+            if k < 0:  # the paper's k = 0: no delta_b fits, nor for any larger delta_a (smaller r)
+                pruned_budget = len(self.D[a]) - k_a
+                break
+            pairs += 1
+            delta_b = self.D[b][k]
+            v = max(s[a] + delta_a, s[b] + delta_b)  # makespan of the best pair for this delta_a
+            if t == PRUNED or v > t:
+                t = v
+                best_pair = (delta_a, delta_b)
+            alpha = max(alpha, t)  # alpha-beta: the leaf is a max node
+            if alpha >= beta:  # cutoff
+                skipped = len(self.D[a]) - k_a - 1
+                if skipped > 0:
+                    self.stats["leaf_cutoffs"] += 1
+                    self.stats["leaf_skipped_pairs"] += skipped
+                break
+        self.stats["pairs"] += pairs
+        self.stats["pairs_pruned_budget"] += pruned_budget
+        self.stats["pairs_pruned_order"] += pruned_order
+        self.stats["pointer_moves"] += pointer_moves
+        if t == PRUNED:
+            self.stats["leaves_pruned"] += 1
+        self.log.leaf(leaf_id, parent_id, S, F, a, b, t, best_pair, pairs, pruned_budget, pruned_order)
+        return t
 
-def solve_lb_tree(d0, d_bar, Gamma, D, log):
+
+def solve_lb_tree(d0, d_bar, Gamma, D, leaf_mode, log):
     """t_0 of the tree (Algorithms 2-4) for given sets D_i, without Algorithm 1. Returns t_0 and the counters
     (wall_time = the tree only; collect_time = 0.0)."""
-    tree = LowerBoundTree(d0, d_bar, D, log)
+    tree = LowerBoundTree(d0, d_bar, D, leaf_mode, log)
     start = time.perf_counter()
     t0 = tree.scheduler((), (), {}, {}, Gamma, -INF, INF, None, None)  # root window (-inf, +inf)
     tree.stats["wall_time"] = time.perf_counter() - start
     return t0, tree.stats
 
 
-def solve_lb(env, d0, d_bar, Gamma, log):
+def solve_lb(env, d0, d_bar, Gamma, leaf_mode, log):
     """t_0: the lower bound (Algorithm 2, last two lines). Returns t_0, the counters and the sets D_i."""
     start = time.perf_counter()
     D = collect_values(env, d0, d_bar, Gamma)  # Algorithm 1
     collect_time = time.perf_counter() - start
-    tree = LowerBoundTree(d0, d_bar, D, log)
+    tree = LowerBoundTree(d0, d_bar, D, leaf_mode, log)
     start = time.perf_counter()
     t0 = tree.scheduler((), (), {}, {}, Gamma, -INF, INF, None, None)  # root window (-inf, +inf)
     tree.stats["wall_time"] = time.perf_counter() - start

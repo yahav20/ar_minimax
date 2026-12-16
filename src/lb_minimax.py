@@ -1,4 +1,4 @@
-"""Lower-bound minimax tree for two-machine scheduling under budgeted uncertainty (v0).
+"""Lower-bound minimax tree for two-machine scheduling under budgeted uncertainty (v1: alpha-beta pruning).
 
 Notation follows the paper (Cohen, Postek, Shtern), Sec. 6.1.
 
@@ -7,6 +7,13 @@ Indexing conventions (as in src/ub_minimax.py):
   - Positions in the lists S, F are 0-based (Python): the paper's S[k] is S[k-1] here.
 
 Floating point: every comparison uses the tolerance EPS: the duration sets D_i, the budget check and the order check.
+The alpha-beta comparisons (alpha >= beta) are exact: they compare values of the tree, not feasibility.
+
+Alpha-beta (v1): every node receives the window (alpha, beta) from its parent. A min node (Scheduler) lowers beta,
+a max node (Adversary, Duration, Leaf) raises alpha, after each child; when alpha >= beta the node returns its
+current value (cutoff) and its remaining children are not visited. A PRUNED child changes neither alpha nor beta.
+The root is called with (-inf, +inf). t_0 is the same as without alpha-beta (v0); after a cutoff, the value of a
+node is only a bound, and only the visited children are passed to the log.
 """
 
 import time
@@ -14,10 +21,12 @@ import time
 from ub_minimax import solve_ub
 
 # Version of this implementation (recorded in every benchmark run).
-CODE_VERSION = "lb_minimax v0"
+CODE_VERSION = "lb_minimax v1 (alpha-beta)"
 
 # Numerical tolerance, equal to Gurobi's default FeasibilityTol.
 EPS = 1e-6
+
+INF = float("inf")
 
 
 # ---------------------------------------------------------------------------
@@ -68,6 +77,7 @@ def collect_values(env, d0, d_bar, Gamma):
 #   s: dict {task: start time} of the started tasks; d: dict {task: duration} of the completed tasks.
 #   G_rem: the remaining budget Gamma^rem.
 #   A value is a float t_sigma, or PRUNED.
+#   alpha, beta: the alpha-beta window of the node (v1).
 # ---------------------------------------------------------------------------
 
 PRUNED = "PRUNED"
@@ -97,6 +107,16 @@ class LowerBoundTree:
             "pairs": 0,
             "pairs_pruned_budget": 0,
             "pairs_pruned_order": 0,
+            # alpha-beta (v1), counted apart from the budget/order pruning above. A cutoff is counted only when
+            # at least one child is skipped; *_skipped = the children not visited (for a leaf: the pairs).
+            "scheduler_cutoffs": 0,
+            "scheduler_skipped": 0,
+            "adversary_cutoffs": 0,
+            "adversary_skipped": 0,
+            "duration_cutoffs": 0,
+            "duration_skipped": 0,
+            "leaf_cutoffs": 0,
+            "leaf_skipped_pairs": 0,
             "wall_time": 0.0,
             "collect_time": 0.0,
         }
@@ -107,7 +127,7 @@ class LowerBoundTree:
         return node_id
 
     # ----- Scheduler (Algorithm 2): min node, sigma in D -----
-    def scheduler(self, S, F, s, d, G_rem, parent_id, decision):
+    def scheduler(self, S, F, s, d, G_rem, alpha, beta, parent_id, decision):
         node_id = self.new_id()
         self.stats["scheduler_nodes"] += 1
         if len(S) == 0:
@@ -120,40 +140,57 @@ class LowerBoundTree:
             tau = s[F[-1]] + d[F[-1]]
         t = PRUNED  # best value so far; PRUNED = no feasible child yet
         children = []  # (decision, value) of every child, for the log
-        for c in C:
+        for index, c in enumerate(C):
             s_child = dict(s)  # copy of the start times
             for k in c:
                 s_child[k] = tau  # the new tasks start now, at time tau
-            v = self.adversary(S + c, F, s_child, d, G_rem, node_id, c)
+            v = self.adversary(S + c, F, s_child, d, G_rem, alpha, beta, node_id, c)
             children.append((c, v))
             if v != PRUNED and (t == PRUNED or v < t):
                 t = v
+            if t != PRUNED:  # alpha-beta; a pruned child changes nothing
+                beta = min(beta, t)
+                if alpha >= beta:  # cutoff
+                    skipped = len(C) - index - 1
+                    if skipped > 0:
+                        self.stats["scheduler_cutoffs"] += 1
+                        self.stats["scheduler_skipped"] += skipped
+                    break
         if t == PRUNED:
             self.stats["scheduler_nodes_pruned"] += 1
         self.log.node(node_id, parent_id, "D", S, F, decision, t, children)
         return t
 
     # ----- Adversary (Algorithm 2): max node, sigma in N; which running task completes next -----
-    def adversary(self, S, F, s, d, G_rem, parent_id, decision):
+    def adversary(self, S, F, s, d, G_rem, alpha, beta, parent_id, decision):
         if len(S) == self.n:
             # All tasks started: no scheduler decision is left; sigma is a leaf (Algorithm 4).
-            return self.leaf(S, F, s, d, G_rem, parent_id)
+            return self.leaf(S, F, s, d, G_rem, alpha, beta, parent_id)
         node_id = self.new_id()
         self.stats["adversary_nodes"] += 1
         t = PRUNED  # best value so far; PRUNED = no feasible child yet
         children = []  # (decision = the task that completes next, value), for the log
-        for f in sorted(set(S) - set(F)):  # running task f completes next (ascending order)
-            v = self.duration(S, F, f, s, d, G_rem, node_id)
+        running = sorted(set(S) - set(F))
+        for index, f in enumerate(running):  # running task f completes next (ascending order)
+            v = self.duration(S, F, f, s, d, G_rem, alpha, beta, node_id)
             children.append((f, v))
             if v != PRUNED and (t == PRUNED or v > t):
                 t = v
+            if t != PRUNED:  # alpha-beta; a pruned child changes nothing
+                alpha = max(alpha, t)
+                if alpha >= beta:  # cutoff
+                    skipped = len(running) - index - 1
+                    if skipped > 0:
+                        self.stats["adversary_cutoffs"] += 1
+                        self.stats["adversary_skipped"] += skipped
+                    break
         if t == PRUNED:
             self.stats["adversary_nodes_pruned"] += 1
         self.log.node(node_id, parent_id, "N", S, F, decision, t, children)
         return t
 
     # ----- Duration (Algorithm 3): max node, N^d; the adversary chooses the duration of task f -----
-    def duration(self, S, F, f, s, d, G_rem, parent_id):
+    def duration(self, S, F, f, s, d, G_rem, alpha, beta, parent_id):
         node_id = self.new_id()
         self.stats["duration_nodes"] += 1
         if len(F) == 0:  # previous completion time tau
@@ -162,7 +199,7 @@ class LowerBoundTree:
             tau = s[F[-1]] + d[F[-1]]
         t = PRUNED  # best value so far; PRUNED = no feasible child yet
         children = []  # (delta, value) of every child that was not pruned here, for the log
-        for delta in self.D[f]:
+        for index, delta in enumerate(self.D[f]):
             u_f = (delta - self.d0[f]) / self.d_bar[f]
             if G_rem - u_f < -EPS:  # pruned: budget exceeded
                 self.stats["duration_pruned_budget"] += 1
@@ -174,17 +211,25 @@ class LowerBoundTree:
                 continue
             d_child = dict(d)  # copy of the durations, with d_f = delta
             d_child[f] = delta
-            v = self.scheduler(S, F + (f,), s, d_child, G_rem - u_f, node_id, delta)  # a machine is idle
+            v = self.scheduler(S, F + (f,), s, d_child, G_rem - u_f, alpha, beta, node_id, delta)  # a machine is idle
             children.append((delta, v))
             if v != PRUNED and (t == PRUNED or v > t):
                 t = v
+            if t != PRUNED:  # alpha-beta; a pruned child changes nothing
+                alpha = max(alpha, t)
+                if alpha >= beta:  # cutoff
+                    skipped = len(self.D[f]) - index - 1
+                    if skipped > 0:
+                        self.stats["duration_cutoffs"] += 1
+                        self.stats["duration_skipped"] += skipped
+                    break
         if t == PRUNED:
             self.stats["duration_nodes_pruned"] += 1
         self.log.node(node_id, parent_id, "Nd", S, F, f, t, children)
         return t
 
     # ----- Leaf (Algorithm 4): sigma in L, all tasks started, two tasks running -----
-    def leaf(self, S, F, s, d, G_rem, parent_id):
+    def leaf(self, S, F, s, d, G_rem, alpha, beta, parent_id):
         leaf_id = self.new_id()
         self.stats["leaves"] += 1
         tau = s[F[-1]] + d[F[-1]]  # previous completion; F is not empty since n >= 3
@@ -193,6 +238,7 @@ class LowerBoundTree:
         t = PRUNED  # best value so far; PRUNED = no feasible pair yet
         best_pair = None  # (delta_a, delta_b) of the best value, for the log
         pairs = pruned_budget = pruned_order = 0
+        cutoff = False
         for delta_a in self.D[a]:
             for delta_b in self.D[b]:
                 pairs += 1
@@ -208,6 +254,17 @@ class LowerBoundTree:
                 if t == PRUNED or v > t:
                     t = v
                     best_pair = (delta_a, delta_b)
+                alpha = max(alpha, t)  # alpha-beta: the leaf is a max node
+                if alpha >= beta:  # cutoff
+                    cutoff = True
+                    break
+            if cutoff:
+                break
+        if cutoff:
+            skipped = len(self.D[a]) * len(self.D[b]) - pairs
+            if skipped > 0:
+                self.stats["leaf_cutoffs"] += 1
+                self.stats["leaf_skipped_pairs"] += skipped
         self.stats["pairs"] += pairs
         self.stats["pairs_pruned_budget"] += pruned_budget
         self.stats["pairs_pruned_order"] += pruned_order
@@ -222,7 +279,7 @@ def solve_lb_tree(d0, d_bar, Gamma, D, log):
     (wall_time = the tree only; collect_time = 0.0)."""
     tree = LowerBoundTree(d0, d_bar, D, log)
     start = time.perf_counter()
-    t0 = tree.scheduler((), (), {}, {}, Gamma, None, None)
+    t0 = tree.scheduler((), (), {}, {}, Gamma, -INF, INF, None, None)  # root window (-inf, +inf)
     tree.stats["wall_time"] = time.perf_counter() - start
     return t0, tree.stats
 
@@ -234,7 +291,7 @@ def solve_lb(env, d0, d_bar, Gamma, log):
     collect_time = time.perf_counter() - start
     tree = LowerBoundTree(d0, d_bar, D, log)
     start = time.perf_counter()
-    t0 = tree.scheduler((), (), {}, {}, Gamma, None, None)
+    t0 = tree.scheduler((), (), {}, {}, Gamma, -INF, INF, None, None)  # root window (-inf, +inf)
     tree.stats["wall_time"] = time.perf_counter() - start
     tree.stats["collect_time"] = collect_time
     return t0, tree.stats, D

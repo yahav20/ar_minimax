@@ -5,8 +5,9 @@ Usage:
     python src/run_benchmarks.py <experiment>.json
     python src/run_benchmarks.py --deferred-lb <results_root>/<date>_<experiment> <workers>
         runs the LB runs listed in lb_deferred (see below), <workers> LB processes in parallel
-    python src/run_benchmarks.py --rerun-lb results/<date>_<experiment> <new_experiment_name> <workers>
-        runs the current LB again on the same runs (same D_i) into results/<date>_<new_experiment_name>/
+    python src/run_benchmarks.py --rerun-lb <results_root>/<date>_<experiment> <new_experiment_name> <workers> <n,n,...>
+        runs the current LB again on the runs with these n (same D_i), into
+        <results_root>/<date>_<new_experiment_name>/
     python src/run_benchmarks.py --rerun-lb-ids results/<date>_<experiment> <workers> <id,id,...> "<reason>"
         runs these LB runs again in the same folder; the new rows are appended to results_lb.csv
 
@@ -82,9 +83,10 @@ LB_STATS_COLUMNS = ["status", "D_sizes",
                     "scheduler_nodes", "adversary_nodes", "duration_nodes", "leaves",
                     "scheduler_nodes_pruned", "adversary_nodes_pruned", "duration_nodes_pruned", "leaves_pruned",
                     "duration_pruned_budget", "duration_pruned_order",
-                    "pairs", "pairs_pruned_budget", "pairs_pruned_order",
+                    "leaf_values", "leaf_values_pruned_budget", "leaf_values_pruned_order",
                     "scheduler_cutoffs", "scheduler_skipped", "adversary_cutoffs", "adversary_skipped",
-                    "duration_cutoffs", "duration_skipped", "leaf_cutoffs", "leaf_skipped_pairs", "wall_time"]
+                    "duration_cutoffs", "duration_skipped", "leaf_cutoffs", "leaf_skipped_values",
+                    "wall_time"]
 
 
 # ---------------------------------------------------------------------------
@@ -301,7 +303,7 @@ class LbRootLog:
         if parent_id is None:
             self.root = (t, children)
 
-    def leaf(self, leaf_id, parent_id, S, F, a, b, t, best_pair, pairs, pruned_budget, pruned_order):
+    def leaf(self, leaf_id, parent_id, S, F, a, b, t, best_pair, values, pruned_budget, pruned_order):
         pass
 
     def pruned(self, node_id, f, delta, reason):
@@ -577,12 +579,13 @@ def main_deferred_lb(out, workers):
     print(f"deferred LB runs done in {out}")
 
 
-def main_rerun_lb(source, experiment_name, workers):
-    """Runs the current LB again on the runs of an earlier experiment (same instances, same Gamma, same D_i),
-    into a new folder results_root/<date>_<experiment_name>/. results.csv, results_milo.csv, instances.csv and
-    runs/run_<id>/D.csv are copied from the earlier experiment (so UB and MILO are the same runs); results_lb.csv
-    and runs/run_<id>/lb_root.csv are new. As in the earlier experiment, the runs of lb_deferred use <workers>
-    parallel processes and all other runs one process."""
+def main_rerun_lb(source, experiment_name, workers, n_values):
+    """Runs the current LB again on the runs of an earlier experiment whose n is in n_values
+    (same instances, same Gamma, same D_i), into a new folder results_root/<date>_<experiment_name>/.
+    results.csv, results_milo.csv, instances.csv are copied from the earlier experiment (so UB and MILO are the
+    same runs), and runs/run_<id>/D.csv of the selected runs; results_lb.csv and runs/run_<id>/lb_root.csv are new.
+    config.json is copied from the earlier experiment. As in the earlier experiment, the runs of
+    lb_deferred use <workers> parallel processes and all other runs one process."""
     source = Path(source)
     config = json.loads((source / "config.json").read_text())
     time_limit = config.get("time_limit")
@@ -594,7 +597,7 @@ def main_rerun_lb(source, experiment_name, workers):
     for name in copied:
         if (source / name).exists():
             shutil.copy(source / name, out / name)
-    rows = list(csv.DictReader(open(source / "results.csv")))
+    rows = [row for row in csv.DictReader(open(source / "results.csv")) if int(row["n"]) in n_values]
     for row in rows:
         (out / "runs" / f"run_{row['run_id']}").mkdir(parents=True)
         shutil.copy(source / "runs" / f"run_{row['run_id']}" / "D.csv", out / "runs" / f"run_{row['run_id']}" / "D.csv")
@@ -604,6 +607,7 @@ def main_rerun_lb(source, experiment_name, workers):
         ("copied_from_rerun_of", copied + ["runs/run_<id>/D.csv"]),
         ("lb_code_version", LB_CODE_VERSION),
         ("lb_eps", LB_EPS),
+        ("rerun_n_values", n_values),
         ("time_limit", time_limit),
         ("workers_lb_deferred", workers),
         ("lb_deferred", config.get("lb_deferred", [])),
@@ -652,7 +656,7 @@ if __name__ == "__main__":
     if sys.argv[1] == "--deferred-lb":
         main_deferred_lb(sys.argv[2], int(sys.argv[3]))
     elif sys.argv[1] == "--rerun-lb":
-        main_rerun_lb(sys.argv[2], sys.argv[3], int(sys.argv[4]))
+        main_rerun_lb(sys.argv[2], sys.argv[3], int(sys.argv[4]), [int(x) for x in sys.argv[5].split(",")])
     elif sys.argv[1] == "--rerun-lb-ids":
         main_rerun_lb_ids(sys.argv[2], int(sys.argv[3]), sys.argv[4].split(","), sys.argv[5])
     else:

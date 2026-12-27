@@ -81,9 +81,9 @@ MILO_STATS_COLUMNS = ["status", "M", "M3", "leaves", "leaves_z1", "scheduler_nod
 
 LB_STATS_COLUMNS = ["status", "D_sizes",
                     "scheduler_nodes", "adversary_nodes", "duration_nodes", "leaves",
-                    "scheduler_nodes_pruned", "adversary_nodes_pruned", "duration_nodes_pruned", "leaves_pruned",
-                    "duration_pruned_budget", "duration_pruned_order",
-                    "leaf_values", "leaf_values_pruned_budget", "leaf_values_pruned_order",
+                    "scheduler_nodes_pruned", "adversary_nodes_pruned", "duration_nodes_pruned",
+                    "start_pruned_filter", "duration_pruned_filter",
+                    "leaf_values",
                     "scheduler_cutoffs", "scheduler_skipped", "adversary_cutoffs", "adversary_skipped",
                     "duration_cutoffs", "duration_skipped", "leaf_cutoffs", "leaf_skipped_values",
                     "wall_time"]
@@ -303,7 +303,7 @@ class LbRootLog:
         if parent_id is None:
             self.root = (t, children)
 
-    def leaf(self, leaf_id, parent_id, S, F, a, b, t, best_pair, values, pruned_budget, pruned_order):
+    def leaf(self, leaf_id, parent_id, S, F, a, last, t, best_pair, values):
         pass
 
     def pruned(self, node_id, f, delta, reason):

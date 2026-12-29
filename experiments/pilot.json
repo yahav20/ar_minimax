@@ -1,0 +1,12 @@
+{
+  "experiment_name": "pilot",
+  "seeds": [0],
+  "time_limit": 60,
+  "milo_kill_after": 120,
+  "gurobi_threads": 1,
+  "milo_nodefile_start": 0.5,
+  "layers": [
+    {"name": "A", "cells": [{"n": 4, "gamma_values": [0.8, 2.0], "log_level": "full"}]},
+    {"name": "B", "cells": [{"n": 5, "gamma_values": [2.5], "log_level": "summary"}]}
+  ]
+}

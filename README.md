@@ -95,6 +95,70 @@ python src/run_benchmarks.py my_experiment.json
 The output goes to `<results_root>/<date>_<experiment_name>/`. The runner stops with an error if that folder already
 exists, so earlier results are never overwritten.
 
+## The paper experiment (layered runs)
+
+`experiments/paper_n4_8.json` is the experiment of the paper: n = 4..8, seeds 0..9, `Gamma = (Gamma/n) * n` with
+`Gamma/n` in {0.2, ..., 0.8} for n = 4, 5 and in {0.3, ..., 0.6} for n = 6, 7, 8. It runs with
+`src/run_experiment.py`, which differs from `src/run_benchmarks.py` in this way:
+
+- **Layers.** The runs are grouped in layers (A: n = 4, 5; B: n = 6; C: n = 7; D: n = 8). Inside a layer all UB runs
+  come first, then all LB runs, then all MILO runs. After every layer, the summary is written, so every finished
+  layer has complete tables.
+- **One run at a time.** Every LB and MILO run runs in its own process. Gurobi uses one thread (`gurobi_threads`).
+- **Limits.** `time_limit` (7200 s) stops an LB run and the Gurobi solve of a MILO run (status `TIME_LIMIT`; MILO keeps
+  its best solution and bound). A MILO process still running after `milo_kill_after` (14400 s), for example while it
+  builds the model, is stopped (status `KILLED`). A MILO run that runs out of memory gets status `ERROR` and the
+  experiment continues.
+- **Resume.** An interrupted experiment continues with `--resume`. Finished runs are kept, and an interrupted run
+  starts again from scratch.
+
+The docstring of `src/run_experiment.py` describes every config key and output file.
+
+### Running it on a new machine
+
+1. Install Python 3.12 and Git, clone the repository and install the dependencies:
+   ```
+   git clone <repository url>
+   cd ar-minimax
+   python -m pip install -r requirements.txt
+   ```
+2. Gurobi license: an academic license is bound to the machine it was created on, so create a new one for this
+   machine on the Gurobi portal and run `grbgetkey <key>` on it. Put the license file where `src/utils.py`
+   (`LICENSE_FILE`) looks for it.
+3. Check the setup:
+   ```
+   python -m pytest
+   python src/run_experiment.py experiments/pilot.json <output_root>
+   ```
+   The pilot takes about a minute. `<output_root>` is the folder under which the experiment folder is created.
+4. Keep the machine awake for the whole run (PowerShell, as administrator):
+   ```
+   powercfg /change standby-timeout-ac 0
+   powercfg /change hibernate-timeout-ac 0
+   ```
+   Avoid other heavy work on the machine during the run: it changes the runtimes.
+5. Start the experiment:
+   ```
+   python src/run_experiment.py experiments/paper_n4_8.json <output_root>
+   ```
+   Over Remote Desktop, start it in a terminal and disconnect (do not sign out). Over SSH, a process started in
+   the session can stop when the session closes. Start it outside the session instead (PowerShell, from the
+   project folder, after creating `<output_root>`; the console output, including any error, goes to `console.txt`):
+   ```
+   Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
+     CommandLine = 'cmd /c python src\run_experiment.py experiments\paper_n4_8.json <output_root> > <output_root>\console.txt 2>&1';
+     CurrentDirectory = (Get-Location).Path }
+   ```
+6. Follow the progress: `Get-Content <output_root>\<date>_paper_n4_8\run_log.txt -Tail 20 -Wait`.
+7. If the run stops (restart, power loss, error), continue it:
+   ```
+   python src/run_experiment.py --resume <output_root>/<date>_paper_n4_8
+   ```
+   MILO runs with status `ERROR` can be run again later with `--retry-errors` instead of `--resume`.
+8. The summary is `summary.tex` (one table per experiment), `summary.csv` (the same numbers) and `violations.csv`
+   (runs that break `t_0(LB) <= t_0(MILO) <= t_0(UB)`; it should be empty) in the experiment folder. To write it
+   again by hand: `python src/summarize_experiment.py <output_root>/<date>_paper_n4_8`.
+
 ## Reading the results
 
 Every run has a `run_id`, and the same `run_id` identifies the same `(n, Gamma, seed)` in all result files.

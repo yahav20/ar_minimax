@@ -1,0 +1,23 @@
+{
+  "experiment_name": "paper_n4_8",
+  "seeds": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+  "time_limit": 7200,
+  "milo_kill_after": 14400,
+  "gurobi_threads": 1,
+  "milo_nodefile_start": 0.5,
+  "layers": [
+    {"name": "A", "cells": [
+      {"n": 4, "gamma_values": [0.8, 1.2, 1.6, 2.0, 2.4, 2.8, 3.2], "log_level": "full"},
+      {"n": 5, "gamma_values": [1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0], "log_level": "full"}
+    ]},
+    {"name": "B", "cells": [
+      {"n": 6, "gamma_values": [1.8, 2.4, 3.0, 3.6], "log_level": "full"}
+    ]},
+    {"name": "C", "cells": [
+      {"n": 7, "gamma_values": [2.1, 2.8, 3.5, 4.2], "log_level": "summary"}
+    ]},
+    {"name": "D", "cells": [
+      {"n": 8, "gamma_values": [2.4, 3.2, 4.0, 4.8], "log_level": "summary"}
+    ]}
+  ]
+}

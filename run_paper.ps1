@@ -29,7 +29,9 @@ function Get-LatestFolder {
 }
 
 function Invoke-Checked {
-    # Runs a program in the foreground; stops if it fails.
+    # Runs Python in the foreground; stops if its exit code is not 0 (text on stderr, e.g. pip notices, is not
+    # an error: Windows PowerShell 5.1 would otherwise stop on it when the output is redirected).
+    $ErrorActionPreference = "Continue"
     & $Python @args
     if ($LASTEXITCODE -ne 0) { throw "failed: $Python $args" }
 }
